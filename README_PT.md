@@ -40,7 +40,7 @@
 ![Activities](https://img.shields.io/badge/Activities-1-3DDC84?style=flat-square)
 ![SDK Mínimo](https://img.shields.io/badge/SDK%20Mínimo-24%20(Nougat)-10B981?style=flat-square)
 ![SDK Alvo](https://img.shields.io/badge/SDK%20Alvo-35%20(Vanilla%20Ice%20Cream)-FF6B35?style=flat-square)
-![Permissões](https://img.shields.io/badge/Permissões%20em%20Runtime-3-8B5CF6?style=flat-square)
+![Permissões](https://img.shields.io/badge/Permissoes%20Runtime-1%20Legada-8B5CF6?style=flat-square)
 ![Temas](https://img.shields.io/badge/Temas-Claro%20%2B%20Escuro-FCC624?style=flat-square)
 
 </div>
@@ -92,7 +92,7 @@
 - [Instalação & Execução](#-instalação--execução)
 - [Testes Automatizados](#-testes-automatizados)
 - [Métricas & Monitoramento](#-métricas--monitoramento)
-- [Limitações Conhecidas](#️-limitações-conhecidas)
+- [Limitacoes Conhecidas](#limitacoes-conhecidas)
 
 </td>
 </tr>
@@ -109,7 +109,7 @@
 
 O **AppCamera** é um aplicativo Android nativo escrito em **Java** que captura fotografias e grava vídeos delegando a operação ao aplicativo de câmera do sistema por meio de **Intents implícitas**, e então persiste a mídia resultante na galeria pública utilizando a API **MediaStore**.
 
-Em vez de reimplementar uma pilha de preview de câmera (CameraX/Camera2), o aplicativo adota deliberadamente o **modelo de delegação por Intent**: o app de câmera do sistema — já otimizado, já confiável para o usuário, já responsável por autofoco, HDR, estabilização e seleção de lente — realiza a captura, e o AppCamera é dono do *destino*, do *contrato de permissões* e da *superfície de pré-visualização*.
+Em vez de reimplementar uma pilha de camera, o AppCamera delega a captura ao app de camera do sistema e controla o destino, a permissao legada de armazenamento na API 24-28 e a pre-visualizacao.
 
 O resultado é um aplicativo pequeno, com poucas dependências, compatível com **Android 7.0 (API 24) até Android 15 (API 35)** e correto em relação às regras de **armazenamento escopado** introduzidas no Android 10 (API 29).
 
@@ -119,8 +119,8 @@ O resultado é um aplicativo pequeno, com poucas dependências, compatível com 
 |----------|-----------|
 | 📸 **Captura de Foto** | Capturar imagens estáticas em resolução plena via `ACTION_IMAGE_CAPTURE` |
 | 🎥 **Gravação de Vídeo** | Gravar vídeo com limite de 60 segundos e perfil de alta qualidade via `ACTION_VIDEO_CAPTURE` |
-| 🔐 **Permissões em Runtime** | Solicitação sequencial e não bloqueante de `CAMERA`, `RECORD_AUDIO` e `WRITE_EXTERNAL_STORAGE` legado |
-| 🗄️ **Armazenamento Escopado** | Persistência em caminho duplo: `MediaStore` na API 29+, I/O direto de `File` nas APIs 24–28 |
+| Permissoes em Runtime | WRITE_EXTERNAL_STORAGE legado somente na API 24-28; sem solicitacao de CAMERA ou RECORD_AUDIO. |
+| Armazenamento | URI MediaStore content:// na API 24+; RELATIVE_PATH na API 29+ |
 | 🖼️ **Pré-visualização Imediata** | Exibição no app da foto capturada (`ImageView`) ou reprodução da gravação (`VideoView`) |
 | 🎨 **Material Design 3** | Componentes Material, fundo em gradiente, ícones adaptativos, temas claro e escuro |
 | 📁 **Integração com a Galeria** | Mídia gravada em `Pictures/AppCamera` e `Movies/AppCamera`, visível a qualquer app de galeria |
@@ -151,17 +151,17 @@ flowchart TB
 
     subgraph CORE["⚙️  UNIDADES FUNCIONAIS  (na Activity)"]
         direction TB
-        PERM["🔐 checkPermissionsAndOpen\nPortão de Permissões\n────────────\nCAMERA\nRECORD_AUDIO\nWRITE_EXTERNAL_STORAGE"]
-        PHOTO["📸 openCamera\nPipeline de Foto\n────────────\nACTION_IMAGE_CAPTURE\nEXTRA_OUTPUT\nJPEG · nome por timestamp"]
-        VIDEO["🎥 openVideoRecorder\nPipeline de Vídeo\n────────────\nACTION_VIDEO_CAPTURE\nQUALITY=1 · limite 60s\nMP4 · nome por timestamp"]
-        RESULT["↩️ onActivityResult\nDespachante de Resultado\n────────────\nGuarda RESULT_OK\nTroca de visibilidade\nFeedback por Toast"]
+        PERM["🔐 checkPermissionsAndOpen\nPortão de Permissões\n────────────\nWRITE_EXTERNAL_STORAGE (API 24-28)"]
+        PHOTO["📸 capturePhoto\nPipeline de Foto\n────────────\nACTION_IMAGE_CAPTURE\nEXTRA_OUTPUT\nJPEG · nome por timestamp"]
+        VIDEO["🎥 captureVideo\nPipeline de Vídeo\n────────────\nACTION_VIDEO_CAPTURE\nQUALITY=1 · limite 60s\nMP4 · nome por timestamp"]
+        RESULT["↩️ Activity Result callback\nDespachante de Resultado\n────────────\nGuarda RESULT_OK\nTroca de visibilidade\nFeedback por Toast"]
     end
 
     subgraph SYS["🤖  SISTEMA ANDROID"]
         direction LR
         CAMAPP["📷 App de Câmera do Sistema\n─────────────\nResolve a Intent implícita\nDono da UX de captura"]
         MSTORE[("🗄️ MediaStore\nAPI 29+\n─────────────\nImages.Media\nVideo.Media\nRELATIVE_PATH")]
-        FILESYS[("📂 Armazenamento Externo\nAPI 24-28\n─────────────\nDIRECTORY_PICTURES\nDIRECTORY_MOVIES\nUri.fromFile")]
+        FILESYS[("📂 Armazenamento Externo\nAPI 24-28\n─────────────\nMediaStore Images collection\nMediaStore Video collection\nMediaStore content URI")]
     end
 
     subgraph OUT["💾  SAÍDA"]
@@ -172,8 +172,8 @@ flowchart TB
     THEME -.->|"estilos"| LAYOUT
     MAIN --> PERM
     PERM -->|"concedida"| PHOTO & VIDEO
-    PHOTO -->|"startActivityForResult"| CAMAPP
-    VIDEO -->|"startActivityForResult"| CAMAPP
+    PHOTO -->|"ActivityResultLauncher"| CAMAPP
+    VIDEO -->|"ActivityResultLauncher"| CAMAPP
     PHOTO -->|"insert()"| MSTORE
     VIDEO -->|"insert()"| MSTORE
     PHOTO -.->|"API < 29"| FILESYS
@@ -337,12 +337,12 @@ flowchart LR
 
 | Padrão | Onde | Justificativa |
 |--------|------|---------------|
-| 🎯 **Delegação** | `openCamera()` / `openVideoRecorder()` | A captura é delegada ao app de câmera do sistema em vez de reimplementada |
+| 🎯 **Delegação** | `capturePhoto()` / `captureVideo()` | A captura é delegada ao app de câmera do sistema em vez de reimplementada |
 | 🧭 **Facade** | `checkPermissionsAndOpen(boolean)` | Um único ponto de entrada esconde verificações, ramificação por SDK e construção da Intent |
-| 🔀 **Strategy (ramificação em runtime)** | `Build.VERSION.SDK_INT >= Q` | Estratégia MediaStore vs. estratégia `File` legada, escolhida em tempo de execução |
-| 👂 **Observer / Callback** | `setOnClickListener`, `onActivityResult`, `onRequestPermissionsResult` | Reação orientada a eventos de UI e do sistema |
+| Metadados MediaStore | `DISPLAY_NAME` e `RELATIVE_PATH` na API 29+; `TITLE` nas API 24-28 | Os dois caminhos usam URI `content://` |
+| 👂 **Observer / Callback** | `setOnClickListener`, `Activity Result callback`, `permission Activity Result callback` | Reação orientada a eventos de UI e do sistema |
 | 🚦 **Guard Clause** | Portão de permissões, `if (res != RESULT_OK) return;` | A saída antecipada mantém o caminho feliz plano e legível |
-| 🏷️ **Registro de Constantes** | `REQ_CAM`, `REQ_WRITE`, `REQ_CAPTURE_PHOTO`, `REQ_CAPTURE_VIDEO` | Códigos nomeados tornam o despacho de callbacks autoexplicativo |
+| Registro de Constantes | `permissionLauncher`, `photoCaptureLauncher`, `videoCaptureLauncher` | Launchers de Activity Result, sem codigos inteiros |
 | 🔄 **Alternância de Estado** | Troca de visibilidade `ImageView` / `VideoView` | Um único espaço de preview alterna entre dois tipos de mídia |
 | 🧱 **Recurso-Template** | `themes.xml` + `values-night/themes.xml` | O mesmo nome de tema resolve de forma diferente conforme a aparência do sistema |
 
@@ -425,116 +425,48 @@ AppCamera/
 <details>
 <summary>▶️ <strong>Clique para expandir / recolher esta seção</strong></summary>
 
-### 🏛️ MainActivity — Orquestrador Principal
+### MainActivity - Coordenador de Captura
 
-A única `Activity` da aplicação. É dona do ciclo de vida, resolve as referências de views, conecta os listeners de clique e despacha todos os callbacks do sistema.
+MainActivity coordena solicitacoes de permissao, Intents para a camera, concessao de URI e pre-visualizacao. A captura continua delegada a camera do sistema.
 
-| Responsabilidade | Implementação |
-|------------------|---------------|
-| Entrada do ciclo de vida | `onCreate(Bundle)` — habilita edge-to-edge, infla `activity_main` |
-| Vinculação de views | `findViewById` para `imageView`, `videoView`, `btnCapturePhoto`, `btnRecordVideo` |
-| Roteamento de cliques | Listeners lambda → `checkPermissionsAndOpen(true \| false)` |
-| Callback de permissão | `onRequestPermissionsResult(int, String[], int[])` |
-| Callback de resultado | `onActivityResult(int, int, Intent)` |
-| Estado retido | `Uri photoUri`, `Uri videoUri` — o destino entregue ao app de câmera |
+| Responsabilidade | Implementacao atual |
+|---|---|
+| Resultado de permissao | ActivityResultLauncher<String[]>; a acao de foto/video fica guardada durante a solicitacao de armazenamento legado na API 24-28. |
+| Resultado da camera | Um ActivityResultLauncher<Intent> separado para foto e video. |
+| Destino | Linha inserida no MediaStore em API 24+; API 29+ tambem define RELATIVE_PATH. |
+| Acesso a URI | EXTRA_OUTPUT, ClipData e concessoes temporarias de leitura/escrita vao para o app de camera. |
+| Cancelamento/falha | A linha MediaStore sem uso e removida; falhas ao abrir exibem mensagem. |
+| Recriacao | URIs de saida e acao pendente sao salvas no estado da Activity. |
+| Bloqueio | Os dois botoes ficam desativados enquanto a permissao ou a camera externa esta ativa. |
+| Barras do sistema | Insets edge-to-edge sao aplicados ao layout raiz. |
 
-**Registro de códigos de requisição**
+### Portao de Permissoes - Autorizacao em Runtime
 
-| Constante | Valor | Significado |
-|-----------|-------|-------------|
-| `REQ_CAM` | `100` | Requisição de permissão de câmera / áudio |
-| `REQ_WRITE` | `101` | Requisição de permissão de armazenamento legado |
-| `REQ_CAPTURE_PHOTO` | `1` | Resultado da activity de captura de foto |
-| `REQ_CAPTURE_VIDEO` | `2` | Resultado da activity de captura de vídeo |
+A captura e delegada ao app de camera do sistema, portanto o AppCamera nao solicita CAMERA nem RECORD_AUDIO. Na API 24-28, solicita WRITE_EXTERNAL_STORAGE antes de inserir na colecao publica do MediaStore. Na API 29+, usa a linha propria no MediaStore sem permissao de armazenamento. A acao de foto ou video fica preservada durante a solicitacao da permissao legada.
 
----
+| Permissao | Condicao |
+|---|---|
+| CAMERA / RECORD_AUDIO | Nao declaradas nem solicitadas; a captura e feita pelo app de camera do sistema. |
+| WRITE_EXTERNAL_STORAGE | Solicitada em runtime somente na API 24-28. |
 
-### 🔐 Portão de Permissões — Autorização em Runtime
+### Captura de Foto
 
-`checkPermissionsAndOpen(boolean isPhoto)` implementa uma **cadeia sequencial de guardas**. Cada verificação ou retorna cedo para solicitar a permissão faltante, ou segue para a próxima.
+capturePhoto() insere uma linha de imagem e envia ACTION_IMAGE_CAPTURE com a URI content:// em EXTRA_OUTPUT. API 29+ usa Pictures/AppCamera; API 24-28 usa a colecao MediaStore legada e um titulo. ClipData concede acesso temporario de leitura e gravacao.
 
-| Ordem | Permissão | Condição | Código |
-|-------|-----------|----------|--------|
-| 1 | `Manifest.permission.CAMERA` | Sempre exigida | `REQ_CAM` |
-| 2 | `Manifest.permission.RECORD_AUDIO` | Apenas quando `isPhoto == false` | `REQ_CAM` |
-| 3 | `Manifest.permission.WRITE_EXTERNAL_STORAGE` | Apenas quando `SDK_INT < Q` (API 29) | `REQ_WRITE` |
+### Captura de Video
 
-Uma vez satisfeita toda a cadeia, o controle segue para `openCamera()` ou `openVideoRecorder()`.
+captureVideo() usa o mesmo fluxo MediaStore e concessao de URI com ACTION_VIDEO_CAPTURE, qualidade alta e limite de 60 segundos. API 29+ usa Movies/AppCamera.
 
-> [!NOTE]
-> A cadeia solicita **uma permissão por invocação**. O usuário vê, portanto, os diálogos um de cada vez, e o fluxo é retomado a partir de `onRequestPermissionsResult`.
+### Pre-visualizacao e Ciclo de Vida
 
----
+O callback de resultado exibe a foto ou inicia a reproducao do video. O cancelamento remove a linha pendente. O estado da URI sobrevive a recriacao da Activity; a camera externa ainda precisa de verificacao manual.
 
-### 📸 Captura de Foto — Pipeline de Imagem
+### Adaptador de Armazenamento
 
-`openCamera()` prepara um destino gravável e o entrega à câmera do sistema.
-
-| Etapa | API 29+ (Escopado) | API 24–28 (Legado) |
-|-------|--------------------|--------------------|
-| Metadados | `ContentValues` com `DISPLAY_NAME`, `MIME_TYPE`, `RELATIVE_PATH` | — |
-| Nome do arquivo | `System.currentTimeMillis() + ".jpg"` | `System.currentTimeMillis() + ".jpg"` |
-| Tipo MIME | `image/jpeg` | implícito |
-| Local | `Environment.DIRECTORY_PICTURES + "/AppCamera"` | `getExternalStoragePublicDirectory(DIRECTORY_PICTURES)/AppCamera` |
-| Origem da Uri | `contentResolver.insert(Images.Media.EXTERNAL_CONTENT_URI, vals)` | `Uri.fromFile(file)` |
-| Criação de diretório | Feita pelo MediaStore | `dir.mkdirs()` quando ausente |
-
-A Intent é então despachada:
-
-```java
-Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-i.putExtra(MediaStore.EXTRA_OUTPUT, photoUri);
-startActivityForResult(i, REQ_CAPTURE_PHOTO);
-```
-
-Como `EXTRA_OUTPUT` é fornecido, a câmera grava a imagem em **resolução plena** na `Uri` informada, em vez de devolver uma miniatura reduzida na Intent de resultado.
-
----
-
-### 🎥 Captura de Vídeo — Pipeline de Gravação
-
-`openVideoRecorder()` espelha o pipeline de foto sobre a coleção de vídeo e acrescenta duas restrições de gravação.
-
-| Parâmetro | Valor | Efeito |
-|-----------|-------|--------|
-| Ação | `MediaStore.ACTION_VIDEO_CAPTURE` | Abre o gravador do sistema |
-| `EXTRA_OUTPUT` | `videoUri` | Destino do arquivo codificado |
-| `EXTRA_VIDEO_QUALITY` | `1` | Perfil de alta qualidade (`0` seria baixa) |
-| `EXTRA_DURATION_LIMIT` | `60` | Parada obrigatória aos 60 segundos |
-| Nome do arquivo | `System.currentTimeMillis() + ".mp4"` | Sem colisão e ordenável cronologicamente |
-| Tipo MIME | `video/mp4` | Registrado no MediaStore |
-| Local | `Movies/AppCamera` | Diretório visível à galeria |
-
----
-
-### 🖼️ Pré-visualização de Mídia — Superfície de Reprodução
-
-`onActivityResult` é o único ponto em que a mídia capturada se torna visível. Ele aplica primeiro uma guarda — `if (res != RESULT_OK) return;` — de modo que uma captura cancelada deixa a pré-visualização anterior intacta.
-
-| Requisição | View exibida | View oculta | Ação | Feedback |
-|------------|--------------|-------------|------|----------|
-| `REQ_CAPTURE_PHOTO` | `imageView` (`VISIBLE`) | `videoView` (`GONE`) | `imageView.setImageURI(photoUri)` | Toast: *Foto salva!* |
-| `REQ_CAPTURE_VIDEO` | `videoView` (`VISIBLE`) | `imageView` (`GONE`) | `setVideoURI(videoUri)` + `start()` | Toast: *Vídeo salvo!* |
-
-As duas views ocupam o mesmo espaço dentro de um `CardView`; somente uma fica visível, o que mantém estável a altura do layout.
-
----
-
-### 🗄️ Adaptador de Armazenamento — MediaStore / Legado
-
-A ramificação por SDK é duplicada deliberadamente nos dois métodos de captura, de modo que cada pipeline seja dono da sua própria URI de coleção e constante de diretório.
-
-| Aspecto | API 29+ | API 24–28 |
-|---------|---------|-----------|
-| Permissão necessária para gravar | Nenhuma (inserções do próprio app) | `WRITE_EXTERNAL_STORAGE` |
-| Coleção (foto) | `MediaStore.Images.Media.EXTERNAL_CONTENT_URI` | `Environment.DIRECTORY_PICTURES` |
-| Coleção (vídeo) | `MediaStore.Video.Media.EXTERNAL_CONTENT_URI` | `Environment.DIRECTORY_MOVIES` |
-| Mecanismo de subpasta | Coluna `RELATIVE_PATH` | `File` físico + `mkdirs()` |
-| Indexação pelo media scanner | Automática | Automática na maioria das builds de OEM |
-| Esquema de Uri | `content://` | `file://` |
-
----
-
+| Versao Android | Destino | URI compartilhada |
+|---|---|---|
+| API 29+ | MediaStore com RELATIVE_PATH | content:// com concessoes temporarias |
+| API 24-28 | Colecao publica MediaStore; permissao de escrita legada | content:// com concessoes temporarias |
 ### 🎨 Tema e Recursos — Material Design 3
 
 | Recurso | Arquivo | Papel |
@@ -561,14 +493,14 @@ A ramificação por SDK é duplicada deliberadamente nos dois métodos de captur
 
 | # | Regra | Aplicação |
 |---|-------|-----------|
-| RN-01 | Captura de foto exige a permissão `CAMERA` | A cadeia de guardas retorna antes do despacho da Intent |
-| RN-02 | Gravação de vídeo exige `CAMERA` **e** `RECORD_AUDIO` | A segunda guarda se aplica somente quando `isPhoto == false` |
+| RN-01 | A captura de foto e delegada ao app de camera do sistema, sem solicitar CAMERA | ACTION_IMAGE_CAPTURE |
+| RN-02 | A captura de video e delegada ao app de camera do sistema, sem solicitar CAMERA ou RECORD_AUDIO | ACTION_VIDEO_CAPTURE |
 | RN-03 | Na API < 29, gravar também exige `WRITE_EXTERNAL_STORAGE` | Terceira guarda, condicionada ao SDK |
 | RN-04 | A `Uri` de destino deve existir **antes** do despacho da Intent | `photoUri` / `videoUri` atribuídos no mesmo método |
 | RN-05 | Gravações de vídeo são limitadas a 60 segundos | `EXTRA_DURATION_LIMIT = 60` |
 | RN-06 | O vídeo é gravado no perfil de alta qualidade | `EXTRA_VIDEO_QUALITY = 1` |
 | RN-07 | Captura cancelada ou falha não deve alterar a pré-visualização | `if (res != RESULT_OK) return;` |
-| RN-08 | Pré-visualizações de foto e vídeo são mutuamente exclusivas | Troca de visibilidade em `onActivityResult` |
+| RN-08 | Pré-visualizações de foto e vídeo são mutuamente exclusivas | Troca de visibilidade em `Activity Result callback` |
 
 ### 🏷️ Regras de Nomenclatura de Arquivos
 
@@ -585,7 +517,7 @@ A ramificação por SDK é duplicada deliberadamente nos dois métodos de captur
 
 | # | Regra | Comportamento |
 |---|-------|---------------|
-| RN-15 | Qualquer negação produz uma mensagem visível ao usuário | `Toast` — *Permissão negada* |
+| RN-15 | A negacao da permissao de armazenamento legado mostra uma mensagem ao usuario | Toast |
 | RN-16 | A negação aborta a tentativa de captura | Nenhuma Intent é despachada |
 | RN-17 | O usuário pode tentar de novo apenas pressionando o botão novamente | O portão é reavaliado a cada clique |
 
@@ -601,8 +533,8 @@ A ramificação por SDK é duplicada deliberadamente nos dois métodos de captur
 | ID | Requisito | Prioridade | Status |
 |----|-----------|------------|--------|
 | **RF-01** | O sistema deve apresentar uma tela principal com botão de foto e botão de vídeo | 🔴 Alta | ✅ Implementado |
-| **RF-02** | O sistema deve solicitar a permissão `CAMERA` em runtime antes de qualquer captura | 🔴 Alta | ✅ Implementado |
-| **RF-03** | O sistema deve solicitar a permissão `RECORD_AUDIO` antes de gravar vídeo | 🔴 Alta | ✅ Implementado |
+| **RF-02** | Delegar a captura de foto ao ACTION_IMAGE_CAPTURE sem solicitar CAMERA | Alta | Implementado |
+| **RF-03** | Delegar a captura de video ao ACTION_VIDEO_CAPTURE sem solicitar RECORD_AUDIO | Alta | Implementado |
 | **RF-04** | O sistema deve solicitar `WRITE_EXTERNAL_STORAGE` em níveis de API abaixo de 29 | 🟡 Média | ✅ Implementado |
 | **RF-05** | O sistema deve abrir o aplicativo de câmera do dispositivo para captura estática | 🔴 Alta | ✅ Implementado |
 | **RF-06** | O sistema deve abrir o gravador do dispositivo para captura de vídeo | 🔴 Alta | ✅ Implementado |
@@ -643,7 +575,7 @@ A ramificação por SDK é duplicada deliberadamente nos dois métodos de captur
 | **RNF-09** | 🎨 Usabilidade | Toda ação produz feedback visível | Toast em sucesso e em negação |
 | **RNF-10** | ♿ Acessibilidade | Todas as views acionáveis possuem content description | Meta de 100 % de cobertura |
 | **RNF-11** | 🌍 Internacionalização | Strings de UI externalizadas em `strings.xml` | Prontas para tradução |
-| **RNF-12** | 🔐 Privacidade | Nenhuma permissão de rede declarada | A mídia nunca sai do dispositivo |
+| **RNF-12** | 🔒 Privacidade | Sem permissão de rede e sem código de rede próprio | O app de câmera externo e serviços de backup/sincronização podem transferir a mídia conforme suas configurações. |
 | **RNF-13** | 🔐 Privacidade | Sem analytics, sem telemetria, sem SDK de terceiros | Zero coleta de dados |
 | **RNF-14** | 🧱 Manutenibilidade | Lógica em arquivo único, sem framework de arquitetura externo | < 200 linhas de Java |
 | **RNF-15** | 🔧 Build | Builds reproduzíveis via Gradle Wrapper + catálogo de versões | Distribuição fixada |
@@ -680,13 +612,11 @@ erDiagram
     }
 
     CONJUNTO_PERMISSOES {
-        boolean CAMERA "sempre exigida"
-        boolean RECORD_AUDIO "exigida para vídeo"
-        boolean WRITE_EXTERNAL_STORAGE "exigida abaixo da API 29"
+        boolean WRITE_EXTERNAL_STORAGE "somente API 24-28"
     }
 
     REQUISICAO_CAPTURA {
-        int requestCode "1 foto, 2 vídeo"
+        ActivityResultLauncher "canais de resultado de foto e video; sem codigo inteiro"
         string action "ACTION_IMAGE_CAPTURE | ACTION_VIDEO_CAPTURE"
         Uri extraOutput "destino entregue à câmera"
         int videoQuality "1 = alta, apenas vídeo"
@@ -708,12 +638,12 @@ erDiagram
     }
 
     DIR_PICTURES {
-        string path "Environment.DIRECTORY_PICTURES"
+        string path "Environment.MediaStore Images collection"
         string subFolder "AppCamera"
     }
 
     DIR_MOVIES {
-        string path "Environment.DIRECTORY_MOVIES"
+        string path "Environment.MediaStore Video collection"
         string subFolder "AppCamera"
     }
 ```
@@ -732,15 +662,15 @@ erDiagram
 | `DURATION` | — | automático | ≤ 60 000 ms |
 | `OWNER_PACKAGE_NAME` | `com.example.appcamera` | `com.example.appcamera` | Concede direitos de exclusão/atualização |
 
-### Especificação de Arquivo Legado (API 24–28)
+### Saida MediaStore (API 24-35)
 
-| Propriedade | Foto | Vídeo |
-|-------------|------|-------|
-| Diretório base | `getExternalStoragePublicDirectory(DIRECTORY_PICTURES)` | `getExternalStoragePublicDirectory(DIRECTORY_MOVIES)` |
-| Subdiretório | `AppCamera` (criado com `mkdirs()`) | `AppCamera` (criado com `mkdirs()`) |
-| Esquema de Uri | `file://` | `file://` |
-| Propriedade | Nível de sistema de arquivos, sobrevive à desinstalação | Nível de sistema de arquivos, sobrevive à desinstalação |
-
+| Propriedade | API 24-28 | API 29+ |
+|----------|-----------|---------|
+| Colecao | Colecao publica MediaStore de imagens ou videos | Colecao publica MediaStore de imagens ou videos |
+| Nome | MediaStore TITLE | DISPLAY_NAME |
+| Diretorio | Diretorio padrao da colecao | Pictures/AppCamera ou Movies/AppCamera via RELATIVE_PATH |
+| URI compartilhada com a camera | content:// com concessoes temporarias de leitura/escrita | content:// com concessoes temporarias de leitura/escrita |
+| Permissao legada | WRITE_EXTERNAL_STORAGE necessaria para inserir | Sem permissao de armazenamento para linha propria |
 ---
 
 </details>
@@ -750,152 +680,15 @@ erDiagram
 <details>
 <summary>▶️ <strong>Clique para expandir / recolher esta seção</strong></summary>
 
-### Fluxo de Captura de Foto
+### Fluxo de Permissao e Captura
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant U as 👤 Usuário
-    participant A as 🏛️ MainActivity
-    participant P as 🔐 Portão de Permissões
-    participant R as 🗄️ ContentResolver
-    participant C as 📷 Câmera do Sistema
-    participant V as 🖼️ ImageView
+1. A pessoa escolhe foto ou video.
+2. Na API 24-28, MainActivity solicita armazenamento legado e preserva a acao; na API 29+, nao pede permissao de armazenamento.
+3. Apos a concessao, o app insere uma linha MediaStore e recebe uma URI content://.
+4. O Intent de captura recebe EXTRA_OUTPUT, ClipData e concessoes temporarias da URI.
+5. O resultado concluido exibe a foto ou reproduz o video. Cancelamento ou falha ao abrir remove a linha sem uso.
 
-    U->>A: Toca em "Capturar Foto"
-    A->>P: checkPermissionsAndOpen(true)
-    P->>P: CAMERA concedida?
-    alt Não concedida
-        P-->>U: requestPermissions(CAMERA)
-        U-->>P: Conceder / Negar
-        P->>A: onRequestPermissionsResult
-    end
-    P->>P: SDK < 29 && WRITE não concedida?
-    alt Escrita legada ausente
-        P-->>U: requestPermissions(WRITE_EXTERNAL_STORAGE)
-    end
-    P->>A: openCamera()
-    alt API 29+
-        A->>R: insert(Images.Media, ContentValues)
-        R-->>A: content:// photoUri
-    else API 24-28
-        A->>A: mkdirs() + Uri.fromFile(...)
-    end
-    A->>C: startActivityForResult(ACTION_IMAGE_CAPTURE, EXTRA_OUTPUT=photoUri)
-    C-->>U: Interface da câmera
-    U->>C: Disparo + confirmação
-    C->>R: Grava os bytes JPEG em photoUri
-    C-->>A: onActivityResult(REQ_CAPTURE_PHOTO, RESULT_OK)
-    A->>V: videoView.GONE · imageView.VISIBLE · setImageURI(photoUri)
-    A-->>U: Toast "Foto salva!"
-```
-
-### Fluxo de Captura de Vídeo
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant U as 👤 Usuário
-    participant A as 🏛️ MainActivity
-    participant P as 🔐 Portão de Permissões
-    participant R as 🗄️ ContentResolver
-    participant C as 🎥 Gravador do Sistema
-    participant V as ▶️ VideoView
-
-    U->>A: Toca em "Gravar Vídeo"
-    A->>P: checkPermissionsAndOpen(false)
-    P->>P: CAMERA concedida?
-    P->>P: RECORD_AUDIO concedida?
-    alt Áudio ausente
-        P-->>U: requestPermissions(RECORD_AUDIO)
-        U-->>P: Conceder / Negar
-    end
-    P->>A: openVideoRecorder()
-    alt API 29+
-        A->>R: insert(Video.Media, ContentValues)
-        R-->>A: content:// videoUri
-    else API 24-28
-        A->>A: mkdirs() + Uri.fromFile(...)
-    end
-    A->>C: ACTION_VIDEO_CAPTURE + EXTRA_OUTPUT + QUALITY=1 + LIMIT=60s
-    C-->>U: Interface do gravador
-    U->>C: Grava (parada automática em 60 s)
-    C->>R: Grava o fluxo MP4 em videoUri
-    C-->>A: onActivityResult(REQ_CAPTURE_VIDEO, RESULT_OK)
-    A->>V: imageView.GONE · videoView.VISIBLE · setVideoURI + start()
-    A-->>U: Toast "Vídeo salvo!"
-```
-
-### Fluxo de Solicitação de Permissões
-
-```mermaid
-flowchart TD
-    START([Botão pressionado]) --> CAM{CAMERA<br/>concedida?}
-    CAM -- Não --> REQCAM[requestPermissions CAMERA<br/>code = REQ_CAM]
-    REQCAM --> CB{onRequestPermissionsResult<br/>concedida?}
-    CB -- Não --> TOAST[Toast: Permissão negada]
-    TOAST --> END([Abortar])
-    CB -- Sim --> OPEN
-    CAM -- Sim --> ISPHOTO{isPhoto?}
-    ISPHOTO -- Não --> AUD{RECORD_AUDIO<br/>concedida?}
-    AUD -- Não --> REQAUD[requestPermissions RECORD_AUDIO<br/>code = REQ_CAM]
-    REQAUD --> CB
-    AUD -- Sim --> SDK
-    ISPHOTO -- Sim --> SDK{SDK_INT < 29?}
-    SDK -- Não --> BRANCH
-    SDK -- Sim --> WRT{WRITE_EXTERNAL<br/>concedida?}
-    WRT -- Não --> REQWRT[requestPermissions WRITE<br/>code = REQ_WRITE]
-    REQWRT --> CB
-    WRT -- Sim --> BRANCH
-    BRANCH{isPhoto?} -- Sim --> OPEN[openCamera]
-    BRANCH -- Não --> OPENV[openVideoRecorder]
-    OPEN --> DONE([Intent despachada])
-    OPENV --> DONE
-
-    style START fill:#1565C0,color:#fff
-    style DONE fill:#2E7D32,color:#fff
-    style END fill:#B71C1C,color:#fff
-    style TOAST fill:#BF360C,color:#fff
-```
-
-### Fluxo de Seleção da Estratégia de Armazenamento
-
-```mermaid
-flowchart LR
-    IN([Captura solicitada]) --> Q{Build.VERSION.SDK_INT<br/>>= Q (29)?}
-    Q -- Sim --> CV[Montar ContentValues<br/>DISPLAY_NAME · MIME_TYPE · RELATIVE_PATH]
-    CV --> INS[contentResolver.insert]
-    INS --> URI1[Uri content://]
-    Q -- Não --> DIR[getExternalStoragePublicDirectory]
-    DIR --> MK{Pasta existe?}
-    MK -- Não --> MKD[mkdirs]
-    MKD --> FL
-    MK -- Sim --> FL[new File dir, epochMillis.ext]
-    FL --> URI2[Uri file://]
-    URI1 --> OUT([EXTRA_OUTPUT])
-    URI2 --> OUT
-
-    style IN fill:#1565C0,color:#fff
-    style OUT fill:#2E7D32,color:#fff
-```
-
-### Máquina de Estados da Pré-visualização
-
-```mermaid
-stateDiagram-v2
-    [*] --> Vazio: onCreate
-    Vazio --> FotoExibida: RESULT_OK (REQ_CAPTURE_PHOTO)
-    Vazio --> VideoTocando: RESULT_OK (REQ_CAPTURE_VIDEO)
-    FotoExibida --> VideoTocando: vídeo capturado
-    VideoTocando --> FotoExibida: foto capturada
-    FotoExibida --> FotoExibida: outra foto
-    VideoTocando --> VideoTocando: outro vídeo
-    Vazio --> Vazio: captura cancelada
-    FotoExibida --> FotoExibida: captura cancelada
-    VideoTocando --> VideoTocando: captura cancelada
-```
-
----
+API 24-28 e API 29+ usam URI content:// do MediaStore. API 29+ tambem define RELATIVE_PATH.
 
 </details>
 
@@ -908,11 +701,11 @@ stateDiagram-v2
 
 | Controle | Implementação | Efeito |
 |----------|---------------|--------|
-| 🔐 **Modelo de permissão em runtime** | `ContextCompat.checkSelfPermission` + `ActivityCompat.requestPermissions` | Câmera e microfone nunca são acessados sem consentimento explícito |
+| Modelo de permissao em runtime | ContextCompat.checkSelfPermission + ActivityResultContracts.RequestMultiplePermissions | Sensores delegados ao app de camera; apenas armazenamento legado e solicitado quando necessario |
 | 🚦 **Portão fail-closed** | Toda guarda retorna antes do despacho da Intent | Permissão ausente aborta a operação em vez de degradá-la |
 | 🗄️ **Armazenamento escopado** | Inserções no MediaStore na API 29+ | O app nunca detém acesso amplo ao sistema de arquivos no Android moderno |
 | 🏷️ **Registros com dono** | `OWNER_PACKAGE_NAME` definido implicitamente na inserção | Somente o AppCamera pode modificar ou excluir suas próprias linhas sem consentimento extra |
-| 🌐 **Sem permissão de rede** | `INTERNET` ausente do manifesto | A mídia capturada é fisicamente incapaz de sair do dispositivo por este app |
+| 🌐 **Sem permissão de rede** | `INTERNET` ausente do manifesto | O AppCamera não tem código de rede; o app externo de câmera e os serviços de backup/galeria ficam fora dessa garantia |
 | 📵 **Sem SDK de terceiros** | Conjunto de dependências limitado a AndroidX + Material | Nenhuma saída de dados para analytics, anúncios ou relatórios de falha |
 | 🧾 **Política de backup declarada** | `backup_rules.xml`, `data_extraction_rules.xml` | Controle explícito sobre o que o Auto Backup e a transferência podem copiar |
 | ✅ **Validação de resultado** | `if (res != RESULT_OK) return;` | Resultados malformados ou cancelados não conseguem alterar o estado da UI |
@@ -923,17 +716,14 @@ stateDiagram-v2
 > [!WARNING]
 > Os itens a seguir são inerentes ao design atual e devem ser compreendidos antes de qualquer reuso em contexto de produção.
 
-| Limitação | Risco | Caminho de mitigação |
-|-----------|-------|----------------------|
-| 🗂️ **Mídia em coleções públicas** | Qualquer app com permissão de leitura de mídia pode ler os arquivos capturados | Gravar em `getExternalFilesDir()` ou armazenamento privado do app se houver exigência de confidencialidade |
-| 🔓 **Sem criptografia em repouso** | Os arquivos são JPEG/MP4 em texto claro no armazenamento compartilhado | Criptografar com Jetpack Security (`EncryptedFile`) antes de persistir |
-| 🧭 **Uri `file://` na API < 29** | Esquema legado; risco de `FileUriExposedException` ao compartilhar com outro app | Adotar `FileProvider` para compartilhamento entre apps em dispositivos legados |
-| 🔁 **Negação permanente não detectada** | "Não perguntar novamente" produz o mesmo toast de uma negação comum | Chamar `shouldShowRequestPermissionRationale` e direcionar às configurações do app |
-| 🕳️ **Sem guarda `resolveActivity`** | Um dispositivo sem app de câmera lançaria `ActivityNotFoundException` | Verificar `intent.resolveActivity(packageManager) != null` antes do despacho |
-| 🧹 **Linhas órfãs no MediaStore** | Uma captura cancelada deixa uma linha vazia inserida na API 29+ | Excluir a `Uri` pendente quando `res != RESULT_OK` |
-| 🔏 **Sem flag `IS_PENDING`** | Outros apps podem observar a linha enquanto ela ainda está sendo escrita | Definir `MediaStore.MediaColumns.IS_PENDING = 1` durante a escrita e limpar depois |
-| 🧬 **Build de release sem minificação** | `isMinifyEnabled = false` publica bytecode legível | Habilitar o R8 usando o `proguard-rules.pro` já existente |
-
+| Limitacao | Risco | Tratamento atual |
+|-----------|-------|------------------|
+| Midia em colecoes publicas | Outros apps com acesso a midia podem ler as capturas. | Comportamento esperado para compartilhar com a galeria; use armazenamento privado se houver requisito de sigilo. |
+| Sem criptografia em repouso | As capturas ficam como arquivos JPEG/MP4 comuns. | Este app de exemplo nao define requisito para midia sensivel. |
+| Negacao permanente sem tratamento distinto | A negacao da permissao legada recebe a mesma resposta generica. | Adicionar explicacao e atalho para configuracoes se o fluxo API 24-28 for mantido. |
+| Sem ciclo IS_PENDING | A linha MediaStore pode ficar visivel enquanto a camera externa grava. | Avaliar publicacao pendente depois de verificar compatibilidade com apps de camera. |
+| Minificacao de release desativada | O bytecode de release nao e ofuscado. | Ativar R8 se a distribuicao exigir reducao/ofuscacao. |
+| Câmera delegada e sincronização na nuvem | O app de câmera externo, a galeria ou um serviço de backup pode sincronizar a mídia pública conforme suas configurações. | O AppCamera não controla esses componentes; desative a sincronização se precisar de uso somente local. |
 ---
 
 </details>
@@ -996,9 +786,9 @@ adb shell am start -n com.example.appcamera/.MainActivity
 **Uso no aplicativo**
 
 1. Abra o **AppCamera**.
-2. Pressione **Capturar Foto** → conceda `CAMERA` se solicitado → a câmera do sistema abre.
+2. Pressione **Capturar Foto** → permita que o app de câmera do sistema solicite permissões próprias se necessário → a câmera do sistema abre.
 3. Tire a foto e confirme → a imagem aparece no cartão de pré-visualização.
-4. Pressione **Gravar Vídeo** → conceda `RECORD_AUDIO` se solicitado → o gravador abre.
+4. Pressione **Gravar Vídeo** → permita que o app de câmera do sistema solicite permissões próprias se necessário → o gravador abre.
 5. Grave (para automaticamente em 60 s) e confirme → o vídeo é reproduzido no cartão.
 6. Abra a galeria do dispositivo e inspecione `Pictures/AppCamera` e `Movies/AppCamera`.
 
@@ -1086,15 +876,15 @@ flowchart TB
 
 | # | Cenário | Resultado esperado |
 |---|---------|--------------------|
-| 1 | Primeira abertura → tocar em foto | Aparece o diálogo de `CAMERA` |
-| 2 | Conceder câmera → app de câmera abre | Câmera do sistema em tela cheia |
+| 1 | Primeira abertura, tocar em foto | A camera do sistema abre; AppCamera nao solicita CAMERA |
+| 2 | Conceder permissoes se o app de camera do sistema solicitar | Camera do sistema em tela cheia |
 | 3 | Tirar foto → confirmar | Cartão de preview mostra a imagem, toast *Foto salva!* |
 | 4 | Abrir a galeria | Arquivo presente em `Pictures/AppCamera` |
-| 5 | Tocar em vídeo (primeira vez) | Aparece o diálogo de `RECORD_AUDIO` |
+| 5 | Tocar em video | Gravador do sistema abre; AppCamera nao solicita RECORD_AUDIO |
 | 6 | Gravar 5 s → confirmar | Vídeo reproduz automaticamente no cartão, toast *Vídeo salvo!* |
 | 7 | Gravar além de 60 s | A gravação para automaticamente no limite |
 | 8 | Cancelar uma captura | A pré-visualização anterior permanece inalterada, sem toast |
-| 9 | Negar a permissão de câmera | Toast *Permissão negada*, nenhuma câmera abre |
+| 9 | Negar armazenamento legado na API 24-28 | Aparece uma mensagem e a captura nao abre |
 | 10 | Alternar o modo escuro do sistema | As cores invertem conforme `values-night/themes.xml` |
 | 11 | Foto e depois vídeo | `ImageView` some, `VideoView` aparece |
 | 12 | Girar o dispositivo | O app permanece utilizável (reset de estado é esperado) |
@@ -1126,9 +916,9 @@ flowchart TB
 
 | Sinal | Origem | Onde observar |
 |-------|--------|---------------|
-| Concessão/negação de permissão | `onRequestPermissionsResult` | Toast + `adb logcat` |
-| Sucesso da captura | `onActivityResult` com `RESULT_OK` | Toast + troca de preview |
-| Cancelamento da captura | `onActivityResult` com `RESULT_CANCELED` | Silencioso (sem mudança de estado) |
+| Concessão/negação de permissão | `permission Activity Result callback` | Toast + `adb logcat` |
+| Sucesso da captura | `Activity Result callback` com `RESULT_OK` | Toast + troca de preview |
+| Cancelamento da captura | `Activity Result callback` com `RESULT_CANCELED` | Silencioso (sem mudança de estado) |
 | Inserção no MediaStore | Retorno de `ContentResolver.insert` | `adb shell content query --uri content://media/external/images/media` |
 | Ciclo de vida do app | Framework Android | `adb logcat -s ActivityManager` |
 
@@ -1151,43 +941,31 @@ adb shell ls -l /sdcard/Movies/AppCamera/
 adb shell pm reset-permissions com.example.appcamera
 ```
 
-### Códigos de Retorno Padronizados
+### Canais de Resultado
 
-| Código | Constante | Significado |
-|--------|-----------|-------------|
-| `-1` | `RESULT_OK` | Captura concluída e gravada na Uri de destino |
-| `0` | `RESULT_CANCELED` | Usuário voltou ou o app de câmera abortou |
-| `100` | `REQ_CAM` | Requisição de permissão de câmera / áudio em andamento |
-| `101` | `REQ_WRITE` | Requisição de permissão de armazenamento legado em andamento |
-| `1` | `REQ_CAPTURE_PHOTO` | Canal de resultado da captura de foto |
-| `2` | `REQ_CAPTURE_VIDEO` | Canal de resultado da captura de vídeo |
+| Canal | Callback | Significado |
+|---|---|---|
+| Permissao | `permissionLauncher` | Resultado da permissao legada de armazenamento na API 24-28. |
+| Foto | `photoCaptureLauncher` | Resultado da Activity de captura de foto. |
+| Video | `videoCaptureLauncher` | Resultado da Activity de captura de video. |
 
 ---
 
 </details>
 
-## ⚠️ Limitações Conhecidas
+## Limitacoes Conhecidas
 
 <details>
-<summary>▶️ <strong>Clique para expandir / recolher esta seção</strong></summary>
+<summary>Clique para expandir / recolher esta secao</summary>
 
-> [!IMPORTANT]
-> Este aplicativo foi desenvolvido com finalidade educacional, para demonstrar o modelo de captura por delegação de Intent no Android e o tratamento correto de armazenamento escopado.
+| Area | Estado atual |
+|---|---|
+| Testes da camera | Os testes atuais sao verificacoes basicas geradas; permissoes, captura, cancelamento e pre-visualizacao com o app externo ainda precisam de verificacao manual em dispositivo/emulador. |
+| Textos da interface | Alguns rotulos e mensagens Toast continuam fixos em portugues, sem recursos de localizacao. |
+| Otimizacao de release | A minificacao R8 esta desabilitada no build release. |
+| Tamanho da Activity | Permissoes, armazenamento e pre-visualizacao ficam em uma Activity; e adequado as duas acoes atuais, mas deve ser dividido se os fluxos crescerem. |
 
-| Categoria | Problema | Status |
-|-----------|----------|--------|
-| 🔄 **API depreciada** | `startActivityForResult` / `onActivityResult` estão depreciados em favor da Activity Result API | ⚠️ Aberto — migrar para `registerForActivityResult(ActivityResultContracts.TakePicture())` |
-| 💾 **Linhas órfãs** | Uma captura cancelada na API 29+ deixa um registro vazio no MediaStore | ⚠️ Aberto — excluir a Uri pendente em `RESULT_CANCELED` |
-| 🔁 **Callback de permissão** | `onRequestPermissionsResult` sempre chama `openCamera()`, mesmo quando o usuário estava gravando vídeo | ⚠️ Aberto — lembrar o modo solicitado e retomar a ramificação correta |
-| 📱 **Rotação** | `photoUri` / `videoUri` não são gravados em `onSaveInstanceState`; uma mudança de configuração durante a captura perde o destino | ⚠️ Aberto — persistir ambas as Uris no bundle de estado salvo |
-| 🕳️ **Resolução de Intent** | Nenhuma verificação `resolveActivity` antes do despacho | ⚠️ Aberto — proteger contra dispositivos sem app de câmera |
-| 🌍 **Strings fixas no código** | As mensagens de toast são literais em português dentro de `MainActivity.java` | ⚠️ Aberto — mover para `strings.xml` com variantes de locale |
-| 🧬 **Minificação** | Builds de release saem com o R8 desabilitado | ⚠️ Aberto — alterar para `isMinifyEnabled = true` |
-| 🧪 **Cobertura de testes** | Existem apenas os testes de exemplo gerados | ⚠️ Aberto — adicionar cobertura Espresso para os fluxos de permissão e preview |
-| 📐 **Arquitetura** | Toda a lógica vive na Activity — sem ViewModel, sem repositório | ➕ Intencional — o escopo do projeto é o próprio mecanismo de captura |
-
-> [!TIP]
-> A modernização de maior valor é migrar para a **Activity Result API**, que ao mesmo tempo remove a depreciação, corrige o bug de ramificação no callback de permissão e sobrevive a mudanças de configuração sem gerenciamento manual de estado.
+A Activity Result API, a retomada da acao correta apos permissao, o salvamento de URI, o compartilhamento de URI MediaStore e a limpeza de cancelamentos estao implementados. A CI executa testes locais e Android Lint; nao inicia um app de camera externo.
 
 </details>
 
